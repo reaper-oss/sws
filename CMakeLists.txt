@@ -187,6 +187,8 @@ if(SWELL_FOUND)
   )
 
   if(NOT APPLE AND NOT SWS_NOGDK)
+    pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
+    target_link_libraries(sws PkgConfig::GLIB)
     pkg_search_module(GDK REQUIRED gdk-3.0 gdk-2.0)
     # not linking: REAPER takes care of loading GDK via the SWELL_WANT_LOAD_LIBRARY mechanism
     target_include_directories(sws PRIVATE ${GDK_INCLUDE_DIRS})

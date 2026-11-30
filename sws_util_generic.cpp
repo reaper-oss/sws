@@ -28,7 +28,13 @@
 
 #ifndef SWS_NOGDK
 #include <gdk/gdk.h>
+#pragma weak gdk_cursor_new_from_pixbuf
+#pragma weak gdk_display_get_default
+#pragma weak gdk_pixbuf_new_from_data
+#pragma weak g_object_unref
 #endif
+
+extern "C" void *SWELLAPI_GetFunc(const char *) __attribute__((weak));
 
 void SWS_GetDateString(int time, char* buf, int bufsize)
 {
@@ -48,11 +54,38 @@ void SWS_GetTimeString(int time, char* buf, int bufsize)
 
 HCURSOR SWS_Cursor::makeFromData()
 {
+  if (inst)
+    return inst;
+
+  if (SWELLAPI_GetFunc && SWELLAPI_GetFunc("DestroyCursor")) {
+    LICE_pixel pixels[32*32];
+    for (size_t i = 0; i < 32*32; ++i) {
+      const unsigned int gray = (data[i] >> 4) * 17, alpha = (data[i] & 15) * 17;
+      pixels[i] = LICE_RGBA(gray, gray, gray, alpha);
+    }
+
+    ICONINFO info {};
+    info.xHotspot = hotspot_x;
+    info.yHotspot = hotspot_y;
+    info.hbmColor = CreateBitmap(32, 32, 1, 32, reinterpret_cast<unsigned char*>(pixels));
+    if (!info.hbmColor) return nullptr;
+    inst = reinterpret_cast<HCURSOR>(CreateIconIndirect(&info));
+    DeleteObject(info.hbmColor);
+    return inst;
+  }
+
 #ifdef SWS_NOGDK
   return nullptr;
 #else
-  if (inst)
-    return inst;
+  if (!gdk_display_get_default || !gdk_cursor_new_from_pixbuf ||
+      !gdk_pixbuf_new_from_data || !g_object_unref)
+    return nullptr;
+  using GetOSWindow = void *(*)(HWND, const char *);
+  const auto getOSWindow = SWELLAPI_GetFunc ?
+    reinterpret_cast<GetOSWindow>(SWELLAPI_GetFunc("SWELL_GetOSWindow")) : nullptr;
+  GdkDisplay *display = gdk_display_get_default();
+  if (!display || (getOSWindow && !getOSWindow(g_hwndParent, "GdkWindow")))
+    return nullptr;
 
   unsigned char rgba[32*32*4];
   for (size_t i = 0; i < 32*32; ++i) {
@@ -63,7 +96,7 @@ HCURSOR SWS_Cursor::makeFromData()
   GdkPixbuf *pb = gdk_pixbuf_new_from_data(rgba, GDK_COLORSPACE_RGB, true, 8, 32, 32, 32*4, nullptr, nullptr);
   if (!pb) return nullptr;
 
-  GdkCursor *cur = gdk_cursor_new_from_pixbuf(gdk_display_get_default(), pb, hotspot_x, hotspot_y);
+  GdkCursor *cur = gdk_cursor_new_from_pixbuf(display, pb, hotspot_x, hotspot_y);
   g_object_unref(pb);
 
   return inst = reinterpret_cast<HCURSOR>(cur);

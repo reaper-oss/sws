@@ -29,6 +29,7 @@
 #include "stdafx.h"
 
 #include "Breeder/BR_Util.h"
+#include "cfillion/flat_set.hpp"
 
 #include <WDL/sha.h>
 #include <WDL/localize/localize.h>
@@ -487,6 +488,17 @@ const GUID* TrackToGuid(ReaProject* proj, MediaTrack* tr)
 	return nullptr;
 }
 
+struct GuidToTrackCache {
+  GUID guid;
+  MediaTrack *track;
+};
+
+static bool operator<(const GuidToTrackCache &a, const GuidToTrackCache &b)
+{
+  return memcmp(&a.guid, &b.guid, sizeof(b.guid)) < 0;
+}
+
+static SWSProjConfig<FlatSet<GuidToTrackCache>> g_gtt_cache;
 
 MediaTrack* GuidToTrack(ReaProject* project, const GUID* guid)
 {
@@ -497,14 +509,30 @@ MediaTrack* GuidToTrack(ReaProject* project, const GUID* guid)
 	if (master && TrackMatchesGuid(project, master, guid))
 		return master;
 
+	FlatSet<GuidToTrackCache> *cache = g_gtt_cache.Get(project);
+	const auto match = cache->find({*guid, nullptr});
+	if (match != cache->end()) {
+		if (TrackMatchesGuid(project, match->track, guid))
+			return match->track;
+		else
+			cache->erase(match);
+	}
+
 	const int trackCount = CountTracks(project);
 	for (int i = 0; i < trackCount; ++i) {
 		MediaTrack* tr = GetTrack(project, i);
-		if (tr && TrackMatchesGuid(project, tr, guid))
+		if (tr && TrackMatchesGuid(project, tr, guid)) {
+			cache->insert({*guid, tr});
 			return tr;
+		}
 	}
 
 	return nullptr;
+}
+
+void CleanupTrackToGuidCache()
+{
+  g_gtt_cache.Cleanup();
 }
 
 bool GuidsEqual(const GUID* g1, const GUID* g2)

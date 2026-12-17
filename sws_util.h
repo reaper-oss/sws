@@ -239,6 +239,7 @@ HWND GetTrackWnd();
 HWND GetRulerWnd();
 const GUID* TrackToGuid(ReaProject*, MediaTrack*);
 inline const GUID* TrackToGuid(MediaTrack* tr) { return TrackToGuid(nullptr, tr); }
+void CleanupTrackToGuidCache();
 MediaTrack* GuidToTrack(ReaProject*, const GUID*);
 inline MediaTrack* GuidToTrack(const GUID* guid) { return GuidToTrack(nullptr, guid); }
 bool GuidsEqual(const GUID* g1, const GUID* g2);

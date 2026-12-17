@@ -818,6 +818,7 @@ static void BeginLoadProjectState(bool isUndo, struct project_config_extension_t
 {
 	g_pList->GetFilter()->Get()->SetFilter(NULL);
 	g_pList->GetFilter()->Cleanup();
+	CleanupTrackToGuidCache();
 }
 
 int TrackListWindowEnabled(COMMAND_T*)

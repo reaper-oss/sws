@@ -109,6 +109,8 @@ public:
 	int FindNext (double position);                          // When point's position is edited or new point is created, code
 	int FindPrevious (double position);                      // assumes they are not sorted unless Sort() is used afterwards,
 	int FindClosest (double position);                       // note that caller needs to check if returned id exists
+	int FindPreviousSetTempo (int id);
+	int FindNextSetTempo (int id);
 
 	/* Points properties */
 	double ValueAtPosition (double position, bool fastMode = false); // fastMode will not use native API which is more accurate in some cases (noticed it with bezier curves), but much slower with high point count (accuracy difference should be minimal but still important when dealing with things like mouse detection where every pixel counts!)
@@ -303,7 +305,7 @@ double CalculateMeasureAtPosition (double startBpm, double endBpm, double timeLe
 double CalculatePositionAtMeasure (double startBpm, double endBpm, double timeLen, double targetMeasure);
 void CalculateMiddlePoint (double* middleTime, double* middleBpm, double measure, double startTime, double endTime, double startBpm, double endBpm);
 void CalculateSplitMiddlePoints (double* time1, double* time2, double* bpm1, double* bpm2, double splitRatio, double measure, double startTime, double middleTime, double endTime, double startBpm, double middleBpm, double endBpm);
-void InitTempoMap ();  // will make sure there's at least one point in tempo map (we can't manipulate tempo map's chunk (i.e. insert new points) if there isn't at least one point in tempo map)
+bool InitTempoMap ();  // will make sure there's at least one point in tempo map (we can't manipulate tempo map's chunk (i.e. insert new points) if there isn't at least one point in tempo map)
 void RemoveTempoMap ();
 void UnselectAllTempoMarkers ();
 void UpdateTempoTimeline (); // UpdateTimeline() isn't enough after changing tempo points through chunk - call this instead

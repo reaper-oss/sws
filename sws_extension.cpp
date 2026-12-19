@@ -914,6 +914,7 @@ error:
 		IMPAPI(GetSetObjectState2);
 		IMPAPI(GetSetProjectNotes); // v5.15pre1+
 		IMPAPI(GetSetRepeat);
+		IMPAPI(GetSetTempoTimeSigMarkerFlag);
 		IMPAPI(GetSetTrackGroupMembership); // v5.21pre5+
 		IMPAPI(GetSetTrackGroupMembershipHigh); // v5.70+
 		IMPAPI(GetTempoTimeSigMarker);

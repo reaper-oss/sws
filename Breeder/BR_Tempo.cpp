@@ -56,12 +56,20 @@ static bool MoveTempo (BR_Envelope& tempoMap, int id, double timeDiff, bool chec
 	double t1, t2, t3;
 	double b1, b2, b3, Nb1, Nb2;
 	int s1, s2;
+	int id1, id3;
 
 	if (id == 0 || timeDiff == 0 || !tempoMap.GetPoint(id, &t2, &b2, &s2, NULL))
 		return false;
 
-	tempoMap.GetPoint(id-1, &t1, &b1, &s1, NULL);
-	bool P3 = tempoMap.GetPoint(id+1, &t3, &b3, NULL, NULL);
+	// Skip over points that do not define tempo
+	id1 = tempoMap.FindPreviousSetTempo(id);
+	id3 = tempoMap.FindNextSetTempo(id);
+  char debugStr[256];
+  snprintf(debugStr, sizeof(debugStr), "MoveTempo: id1: %d, id: %d, id3: %d\n", id1, id, id3);
+  OutputDebugString(debugStr);
+
+	tempoMap.GetPoint(id1, &t1, &b1, &s1, NULL);
+	bool P3 = tempoMap.GetPoint(id3, &t3, &b3, NULL, NULL);
 	double Nt2 = t2 + timeDiff;
 
 	// Calculate new value for current point
@@ -91,9 +99,10 @@ static bool MoveTempo (BR_Envelope& tempoMap, int id, double timeDiff, bool chec
 	vector<double> prevBpm;
 	bool possible = true;
 	int direction = 1;
-	for (int i = id - 2; i >= 0; --i)
+	for (int n = 2; n >= 0; --n)
 	{
 		double b; int s;
+		int i = (n==0) ? id1 : (n==1) ? id : id3;
 		if (!tempoMap.GetPoint(i, NULL, &b, &s, NULL) || s == SQUARE)
 			break;
 		else
@@ -122,10 +131,10 @@ static bool MoveTempo (BR_Envelope& tempoMap, int id, double timeDiff, bool chec
 
 	// Set points before previous (if needed)
 	for (size_t i = 0; i < prevBpm.size(); ++i)
-		tempoMap.SetPoint(id-2-i, NULL, &prevBpm[i], NULL, NULL);
+		tempoMap.SetPoint(id1-1-i, NULL, &prevBpm[i], NULL, NULL);
 
 	// Set previous point
-	tempoMap.SetPoint(id-1, NULL, &Nb1, NULL, NULL);
+	tempoMap.SetPoint(id1, NULL, &Nb1, NULL, NULL);
 
 	// Set current point
 	tempoMap.SetPoint(id, &Nt2, &Nb2, NULL, NULL);
@@ -399,9 +408,13 @@ static void MoveGridToMouse (COMMAND_T* ct)
 			if (!g_moveGridTempoMap->ValidateId(targetId))
 			{
 				int prevId = g_moveGridTempoMap->FindPrevious(grid);
-				int shape; g_moveGridTempoMap->GetPoint(prevId, NULL, NULL, &shape, NULL);
+				// find the previous tempo marker that sets tempo
+				int anchorId = (GetSetTempoTimeSigMarkerFlag(NULL, prevId, 0, false) & 2) ?
+					g_moveGridTempoMap->FindPreviousSetTempo(prevId) :
+					prevId;
+				int shape; g_moveGridTempoMap->GetPoint(anchorId, NULL, NULL, &shape, NULL);
 				if (g_moveGridTempoMap->CreatePoint(prevId+1, grid, g_moveGridTempoMap->ValueAtPosition(grid), shape, 0, false))
-				targetId = prevId + 1;
+					targetId = prevId + 1;
 			}
 
 			// Can't move first tempo marker so ignore this move action and wait for valid mouse position

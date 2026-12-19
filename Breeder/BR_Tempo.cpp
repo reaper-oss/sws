@@ -65,7 +65,7 @@ static bool MoveTempo (BR_Envelope& tempoMap, int id, double timeDiff, bool chec
 	id1 = tempoMap.FindPreviousSetTempo(id);
 	id3 = tempoMap.FindNextSetTempo(id);
   char debugStr[256];
-  snprintf(debugStr, sizeof(debugStr), "MoveTempo: id1: %d, id %d, id3 %d\n", id1, id, id3);
+  snprintf(debugStr, sizeof(debugStr), "MoveTempo: id1: %d, id: %d, id3: %d\n", id1, id, id3);
   OutputDebugString(debugStr);
 
 	tempoMap.GetPoint(id1, &t1, &b1, &s1, NULL);
@@ -388,7 +388,7 @@ static void MoveGridToMouse (COMMAND_T* ct)
 			double grid;
 			int targetId;
 
-			// Find closest measure grid or grid line to mouse position
+			// Find closest grid tempo marker
 			if ((int)ct->user == 1 || (int)ct->user == 2)
 			{
 				grid = ((int)ct->user == 1) ? (GetClosestGridLine(mousePosition)) : (GetClosestMeasureGridLine(mousePosition));
@@ -408,7 +408,11 @@ static void MoveGridToMouse (COMMAND_T* ct)
 			if (!g_moveGridTempoMap->ValidateId(targetId))
 			{
 				int prevId = g_moveGridTempoMap->FindPrevious(grid);
-				int shape; g_moveGridTempoMap->GetPoint(prevId, NULL, NULL, &shape, NULL);
+				// find the previous tempo marker that sets tempo
+				int anchorId = (GetSetTempoTimeSigMarkerFlag(NULL, prevId, 0, false) & 2) ?
+					g_moveGridTempoMap->FindPreviousSetTempo(prevId) :
+					prevId;
+				int shape; g_moveGridTempoMap->GetPoint(anchorId, NULL, NULL, &shape, NULL);
 				if (g_moveGridTempoMap->CreatePoint(prevId+1, grid, g_moveGridTempoMap->ValueAtPosition(grid), shape, 0, false))
 					targetId = prevId + 1;
 			}

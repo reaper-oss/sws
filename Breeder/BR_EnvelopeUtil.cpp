@@ -622,20 +622,13 @@ int BR_Envelope::FindPrevious (double position)
 // assumes tempo envelope
 static bool IsSetTempo (int id)
 {
+  bool result = !(GetSetTempoTimeSigMarkerFlag(NULL, id, 0, false) & 2);
+
   char debugStr[256];
-  snprintf(debugStr, sizeof(debugStr), "IsSetTempo: id: %d\n", id);
-  OutputDebugString(debugStr);
-  if (!GetSetTempoTimeSigMarkerFlag) {
-    snprintf(debugStr, sizeof(debugStr), "GetSetTempoTimeSigMarkerFlag not loaded!\n");
-    OutputDebugString(debugStr);
-  } else {
-    snprintf(debugStr, sizeof(debugStr), "GetSetTempoTimeSigMarkerFlag IS loaded!\n");
-    OutputDebugString(debugStr);
-  }
-  snprintf(debugStr, sizeof(debugStr), "IsSetTempo: id: %d, flags: %d\n", id, GetSetTempoTimeSigMarkerFlag(NULL, id, 0, false));
+  snprintf(debugStr, sizeof(debugStr), "IsSetTempo: id: %d, isTempo: %d\n", id, result);
   OutputDebugString(debugStr);
 
-  return 0 != (GetSetTempoTimeSigMarkerFlag(NULL, id, 0, false) & 2);
+  return result;
 }
 
 int BR_Envelope::FindPreviousSetTempo (int id)

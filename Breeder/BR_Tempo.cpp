@@ -131,10 +131,10 @@ static bool MoveTempo (BR_Envelope& tempoMap, int id, double timeDiff, bool chec
 
 	// Set points before previous (if needed)
 	for (size_t i = 0; i < prevBpm.size(); ++i)
-		tempoMap.SetPoint(id-2-i, NULL, &prevBpm[i], NULL, NULL);
+		tempoMap.SetPoint(id1-1-i, NULL, &prevBpm[i], NULL, NULL);
 
 	// Set previous point
-	tempoMap.SetPoint(id-1, NULL, &Nb1, NULL, NULL);
+	tempoMap.SetPoint(id1, NULL, &Nb1, NULL, NULL);
 
 	// Set current point
 	tempoMap.SetPoint(id, &Nt2, &Nb2, NULL, NULL);

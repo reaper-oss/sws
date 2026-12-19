@@ -69,7 +69,7 @@ static bool EnsureTempoSet(int id)
 	if(GetTempoTimeSigMarker(NULL, id, &timeposOut, &measure, &beat, &bpm, &num, &den, &linear))
   {
       char debugStr[256];
-      snprintf(debugStr, sizeof(debugStr), "EnsureTempoSet: id: %d, bpm %d\n", id, bpm);
+      snprintf(debugStr, sizeof(debugStr), "EnsureTempoSet: id: %d, bpm %f\n", id, bpm);
 			OutputDebugString(debugStr);
     SetTempoTimeSigMarker(NULL, id, timeposOut, measure, beat, bpm, num, den, linear);
     //TODO is there any way to tell whether bpm has already been explicitly set by this point?

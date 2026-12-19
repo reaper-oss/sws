@@ -619,6 +619,61 @@ int BR_Envelope::FindPrevious (double position)
 	return this->FindPrevious(position, m_takeEnvOffset);
 }
 
+// assumes tempo envelope
+static bool IsSetTempo (int id)
+{
+  char debugStr[256];
+  snprintf(debugStr, sizeof(debugStr), "IsSetTempo: id: %d\n", id);
+  OutputDebugString(debugStr);
+  if (!GetSetTempoTimeSigMarkerFlag) {
+    snprintf(debugStr, sizeof(debugStr), "GetSetTempoTimeSigMarkerFlag not loaded!\n");
+    OutputDebugString(debugStr);
+  } else {
+    snprintf(debugStr, sizeof(debugStr), "GetSetTempoTimeSigMarkerFlag IS loaded!\n");
+    OutputDebugString(debugStr);
+  }
+  snprintf(debugStr, sizeof(debugStr), "IsSetTempo: id: %d, flags: %d\n", id, GetSetTempoTimeSigMarkerFlag(NULL, id, 0, false));
+  OutputDebugString(debugStr);
+
+  return 0 != (GetSetTempoTimeSigMarkerFlag(NULL, id, 0, false) & 2);
+}
+
+int BR_Envelope::FindPreviousSetTempo (int id)
+{
+  while (id >= 0)
+  {
+    if (id == 0) {
+      return -1;
+    }
+    --id;
+    char debugStr[256];
+    snprintf(debugStr, sizeof(debugStr), "FindPreviousSetTempo: id: %d\n", id);
+    OutputDebugString(debugStr);
+    if (IsSetTempo(id)) {
+      break;
+    }
+  }
+  return id;
+}
+
+int BR_Envelope::FindNextSetTempo (int id)
+{
+  while (id >= 0)
+  {
+    ++id;
+    if (!this->ValidateId(id)) {
+      return -1;
+    }
+    char debugStr[256];
+    snprintf(debugStr, sizeof(debugStr), "FindNextSetTempo: id: %d\n", id);
+    OutputDebugString(debugStr);
+    if (IsSetTempo(id)) {
+      break;
+    }
+  }
+  return id;
+}
+
 int BR_Envelope::FindClosest (double position)
 {
 	int prevId = this->FindPrevious(position, m_takeEnvOffset);

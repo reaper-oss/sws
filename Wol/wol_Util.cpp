@@ -69,6 +69,9 @@ bool RestoreSelectedTracks()
 
 void SetTrackHeight(MediaTrack* track, int height, bool useChunk)
 {
+	if (GetMediaTrackInfo_Value(track, "I_FREEMODE") == 2 && (GetTrackFixedLanesFlags(track) & 1 << 3) > 0)
+		height /= static_cast<int>(GetMediaTrackInfo_Value(track, "I_NUMFIXEDLANES"));
+
 	if (!useChunk)
 	{
 		GetSetMediaTrackInfo(track, "I_HEIGHTOVERRIDE", &height);
@@ -178,7 +181,7 @@ void SetArrangeScroll(int offsetY, int height, VerticalZoomCenter center)
 void SetArrangeScrollTo(MediaTrack* track, VerticalZoomCenter center)
 {
 	int offsetY;
-	int height = GetTrackHeight(track, &offsetY);
+	int height = GetTrackHeightWithSpacer(track, &offsetY);
 	SetArrangeScroll(offsetY, height, center);
 }
 

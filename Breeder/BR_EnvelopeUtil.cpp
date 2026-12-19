@@ -1213,6 +1213,11 @@ bool BR_Envelope::IsScaledToFader ()
 	return (m_properties.faderMode == 1);
 }
 
+int BR_Envelope::GetFaderMode ()
+{
+	return m_properties.faderMode;
+}
+
 int BR_Envelope::GetAIoptions()
 {
 	this->FillProperties();
@@ -1327,20 +1332,13 @@ double BR_Envelope::LaneMaxValue ()
 	}
 	else if (this->Type() == VOLUME || this->Type() == VOLUME_PREFX)
 	{
-		static int s_max = -666;
-		static int s_val = -666;
-		const int max = ConfigVar<int>("volenvrange").value_or(0);
-
-		// LaneMaxValue tends to get called a lot so instead of doing all comparisons each time, rather cache value and do one comparison only
-		if (max != s_max)
-		{
-			if      (max == 3 || max == 1) s_val = 1; // different max value depends on default volume envelope scaling (3 or 1 for 0db etc...)
-			else if (max == 2 || max == 0) s_val = 2;
-			else if (max == 6 || max == 4) s_val = 4;
-			else if (max == 7 || max == 5) s_val = 16;
-			else                           s_val = 2;
+		switch (ConfigVar<int>("volenvrange").value_or(0)) {
+		case 3: case 1: return 1; // different max value depends on default volume envelope scaling (3 or 1 for 0db etc...)
+		case 2: case 0: return 2;
+		case 6: case 4: return 4;
+		case 7: case 5: return 16;
+		default:        return 2;
 		}
-		return s_val;
 	}
 	else if (this->Type() == PITCH)
 	{
@@ -2688,6 +2686,27 @@ int GetEffectiveAutomationMode (MediaTrack* track)
 {
 	int override = GetGlobalAutomationOverride();
 	return (override == -1 || override == 5) ? (int)GetMediaTrackInfo_Value(track, "I_AUTOMODE") : override;
+}
+
+int GetSendEnvEffectiveAutomationMode(MediaTrack *track, int sendId, const BR_EnvType type)
+{
+	++sendId;
+
+	const int envCount = CountTrackEnvelopes(track);
+	for (int i = 0; i < envCount; ++i)
+	{
+		TrackEnvelope *env = GetTrackEnvelope(track, i);
+		if (GetEnvelopeInfo_Value(env, "I_SEND_IDX") != sendId)
+			continue;
+		if (GetEnvType(env, nullptr, nullptr) != type)
+			continue;
+		int mode = GetTrackSendInfo_Value(track, 0, sendId - 1, "I_AUTOMODE");
+		if (mode == -1)
+			mode = GetEffectiveAutomationMode(track);
+		return mode;
+	}
+
+	return -1;
 }
 
 int CountTrackEnvelopePanels (MediaTrack* track)

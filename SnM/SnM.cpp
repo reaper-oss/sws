@@ -904,17 +904,19 @@ bool SNM_GetActionName(const char* _custId, WDL_FastString* _nameOut, int _slot)
 // Action sections info, keep SNM_SEC_IDX_* enums in sync!
 ///////////////////////////////////////////////////////////////////////////////
 
-SECTION_INFO_T *SNM_GetActionSectionInfo(int _idx)
+const SECTION_INFO_T *SNM_GetActionSectionInfo(int _idx)
 {
-  static SECTION_INFO_T sectionInfos[] = {
-    {0,		"S&M_CYCLACTION_",			"Main_Cyclactions"},
-    {100,	"S&M_MAIN_ALT_CYCLACTION",	"MainAlt_Cyclactions"},
-    {32063,	"S&M_MEDIAEX_CYCLACTION",	"MediaEx_Cyclactions"},
-    {32060,	"S&M_ME_PIANO_CYCLACTION",	"ME_Piano_Cyclactions"},
-    {32061,	"S&M_ME_LIST_CYCLACTION",	"ME_List_Cyclactions"},
-    {32062,	"S&M_ME_INLINE_CYCLACTION", "ME_Inline_Cyclactions"}
-  };  
-  return (_idx>=SNM_SEC_IDX_MAIN && _idx<SNM_NUM_MANAGED_SECTIONS ? &sectionInfos[_idx] : NULL);
+  static const SECTION_INFO_T sectionInfos[] = {
+    {0,     "S&M_CYCLACTION_",          "Main_Cyclactions",      "Main"},
+    {100,   "S&M_MAIN_ALT_CYCLACTION",  "MainAlt_Cyclactions",   "Main (alt recording)"},
+    {32063, "S&M_MEDIAEX_CYCLACTION",   "MediaEx_Cyclactions",   "Media Explorer"},
+    {32060, "S&M_ME_PIANO_CYCLACTION",  "ME_Piano_Cyclactions",  "MIDI Editor"},
+    {32061, "S&M_ME_LIST_CYCLACTION",   "ME_List_Cyclactions",   "MIDI Event List Editor"},
+    {32062, "S&M_ME_INLINE_CYCLACTION", "ME_Inline_Cyclactions", "MIDI Inline Editor"},
+    {32065, "S&M_CE_CYCLACTION",        "CE_Cyclactions",        "Crossfade Editor"},
+  };
+  static_assert(__ARRAY_SIZE(sectionInfos) == SNM_NUM_MANAGED_SECTIONS, "Mismatched sections");
+  return _idx>=SNM_SEC_IDX_MAIN && _idx<SNM_NUM_MANAGED_SECTIONS ? &sectionInfos[_idx] : NULL;
 }
 
 
@@ -1074,8 +1076,8 @@ void MidiOscActionJob::Init(ScheduledJob* _replacedJob)
 		else
 			m_absval = m_valhw||m_val ? BOUNDED(16384.0-(m_valhw|m_val<<7), 0.0, 16383.0) : 0.0; // see top remark!
 	}
-	// midi
-	else if (m_valhw==-1 && m_val>=0 && m_val<128)
+	// midi/mousewheel
+	else if (m_val>=0 && m_val<128)
 	{
 		// absolute mode
 		if (!m_relmode) m_absval = m_val;
@@ -1115,7 +1117,7 @@ int MidiOscActionJob::AdjustRelative(int _adjmode, int _reladj)
 WDL_FastString g_SNM_IniFn, g_SNM_CyclIniFn, g_SNM_DiffToolFn;
 int g_SNM_Beta=0, g_SNM_LearnPitchAndNormOSC=0;
 int g_SNM_MediaFlags=0, g_SNM_ToolbarRefreshFreq=SNM_DEF_TOOLBAR_RFRSH_FREQ;
-bool g_SNM_ToolbarRefresh = false;
+bool g_SNM_ToolbarRefresh = false, g_SNM_ExtSubmenu = true;
 
 
 void IniFileInit()
@@ -1144,6 +1146,7 @@ void IniFileInit()
 #endif
 	g_SNM_LearnPitchAndNormOSC = GetPrivateProfileInt("General", "LearnPitchAndNormOSC", 0, g_SNM_IniFn.Get());
 	g_SNM_Beta = GetPrivateProfileInt("General", "Beta", 0, g_SNM_IniFn.Get());
+	g_SNM_ExtSubmenu = GetPrivateProfileInt("General", "ExtensionsSubmenu", g_SNM_ExtSubmenu, g_SNM_IniFn.Get());
 }
 
 void IniFileExit()
@@ -1172,6 +1175,7 @@ void IniFileExit()
 #endif
 		<< "LearnPitchAndNormOSC=" << g_SNM_LearnPitchAndNormOSC << '\0'
 		<< "Beta=" << g_SNM_Beta << '\0'
+		<< "ExtensionsSubmenu=" << g_SNM_ExtSubmenu << '\0'
 	;
 
 	SaveIniSection("General", iniSection.str(), g_SNM_IniFn.Get());

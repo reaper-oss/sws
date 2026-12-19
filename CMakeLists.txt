@@ -3,6 +3,7 @@ project(sws LANGUAGES C CXX)
 
 option(BUILD_SWS_PYTHON  "Generate sws_python(32|64).py (requires Perl)" ON)
 option(USE_SYSTEM_TAGLIB "Link against the system-provided TagLib"       OFF)
+option(SWS_NOGDK "Disable features using GDK for headless mode on Linux" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -167,6 +168,10 @@ if(USE_SYSTEM_TAGLIB)
   target_compile_definitions(sws PRIVATE USE_SYSTEM_TAGLIB)
 endif()
 
+if(SWS_NOGDK)
+  target_compile_definitions(sws PRIVATE SWS_NOGDK)
+endif()
+
 find_package(SWELL)
 if(SWELL_FOUND)
   target_link_libraries(sws SWELL::swell)
@@ -181,7 +186,7 @@ if(SWELL_FOUND)
     MAIN_DEPENDENCY sws_extension.rc
   )
 
-  if(NOT APPLE)
+  if(NOT APPLE AND NOT SWS_NOGDK)
     pkg_search_module(GDK REQUIRED gdk-3.0 gdk-2.0)
     # not linking: REAPER takes care of loading GDK via the SWELL_WANT_LOAD_LIBRARY mechanism
     target_include_directories(sws PRIVATE ${GDK_INCLUDE_DIRS})
@@ -227,15 +232,16 @@ else()
   target_compile_options(sws PRIVATE
     -Wall
     -Wno-reorder -Wno-sign-compare -Wno-unused-function -Wno-unused-parameter
+    -Wno-unused-value
 
     # Ignore deprecated std::auto_ptr from Fingers and stat64 from WDL/dirscan.h
     -Wno-deprecated-declarations
   )
 
-  # Better [s][n]printf diagnostics (GCC 7)
+  # Better [s][n]printf diagnostics (GCC)
   check_cxx_compiler_flag(-Wformat-overflow HAVE_WFORMAT_OVERFLOW)
   if(HAVE_WFORMAT_OVERFLOW)
-    target_compile_options(sws PRIVATE -Wformat-overflow=2 -Wformat-truncation=2)
+    target_compile_options(sws PRIVATE -Wformat-overflow=2 -Wformat-truncation=1)
   endif()
 
   # Ignore deprecated register keyword from WDL/MersenneTwister.h (Clang)
@@ -250,14 +256,16 @@ set_target_properties(sws PROPERTIES
   OUTPUT_NAME "reaper_sws-${ARCH_NAME}"
 )
 
-set(REAPER_USER_PLUGINS "UserPlugins")
+set(REAPER_DATA         "Data")
 set(REAPER_SCRIPTS      "Scripts")
+set(REAPER_USER_PLUGINS "UserPlugins")
 
 if(NO_INSTALL_PREFIX)
   # Used for .dmg generation to avoid getting directories
   # Maybe there's a better way?
-  set(REAPER_USER_PLUGINS ".")
+  set(REAPER_DATA         ".")
   set(REAPER_SCRIPTS      ".")
+  set(REAPER_USER_PLUGINS ".")
 endif()
 
 install(TARGETS sws
@@ -275,7 +283,7 @@ endif()
 
 install(DIRECTORY "FingersExtras/Grooves"
   COMPONENT   grooves
-  DESTINATION .
+  DESTINATION "${REAPER_DATA}"
   EXCLUDE_FROM_ALL
 )
 

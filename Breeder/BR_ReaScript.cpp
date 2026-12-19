@@ -274,13 +274,11 @@ MediaItem* BR_GetMediaItemByGUID (ReaProject* proj, const char* guidStringIn)
 
 void BR_GetMediaItemGUID (MediaItem* item, char* guidStringOut, int guidStringOut_sz)
 {
-	if (item && guidStringOut && guidStringOut_sz > 0)
-	{
-		char guid[64];
-		if (item) guidToString((GUID*)GetSetMediaItemInfo(item, "GUID", NULL), guid);
-		else      guidToString(&GUID_NULL, guid);
-		snprintf(guidStringOut, guidStringOut_sz, "%s", guid);
-	}
+	if (!guidStringOut || guidStringOut_sz < 64)
+		return;
+
+	const GUID *guid = item ? static_cast<GUID *>(GetSetMediaItemInfo(item, "GUID", nullptr)) : &GUID_NULL;
+	guidToString(guid, guidStringOut);
 }
 
 bool BR_GetMediaItemImageResource (MediaItem* item, char* imageOut, int imageOut_sz, int* imageFlagsOut)
@@ -294,8 +292,8 @@ bool BR_GetMediaItemImageResource (MediaItem* item, char* imageOut, int imageOut
 		char image[SNM_MAX_PATH]      = "";
 		char imageFlags[SNM_MAX_PATH] = "0";
 
-		resourceFound =  !!p.Parse(SNM_GET_CHUNK_CHAR, 1, "ITEM", "RESOURCEFN",       0, 1, image,      NULL, "VOLPAN");
-		if (resourceFound) p.Parse(SNM_GET_CHUNK_CHAR, 1, "ITEM", "IMGRESOURCEFLAGS", 0, 1, imageFlags, NULL, "VOLPAN");
+		resourceFound = !!p.Parse(SNM_GET_CHUNK_CHAR, 1, "ITEM", "RESOURCEFN", 0, 1, image, NULL, "VOLPAN");
+		p.Parse(SNM_GET_CHUNK_CHAR, 1, "ITEM", "IMGRESOURCEFLAGS", 0, 1, imageFlags, NULL, "VOLPAN");
 
 		if (imageOut && imageOut_sz > 0) snprintf(imageOut, imageOut_sz, "%s", image);
 		WritePtr(imageFlagsOut, atoi(imageFlags));
@@ -449,6 +447,13 @@ TrackEnvelope* BR_GetMouseCursorContext_Envelope (bool* takeEnvelopeOut)
 {
 	WritePtr(takeEnvelopeOut, g_mouseInfo.IsTakeEnvelope());
 	return g_mouseInfo.GetEnvelope();
+}
+
+TrackEnvelope* BR_GetMouseCursorContext_EnvelopeEx (bool* takeEnvelopeOut, int* aiIdOut, int* pointIdOut)
+{
+	WritePtr(aiIdOut, g_mouseInfo.GetAutomationItem());
+	WritePtr(pointIdOut, g_mouseInfo.GetEnvelopePoint());
+	return BR_GetMouseCursorContext_Envelope(takeEnvelopeOut);
 }
 
 MediaItem* BR_GetMouseCursorContext_Item ()
@@ -1206,9 +1211,9 @@ void BR_Win32_ScreenToClient(void* hwnd, int xIn, int yIn, int* xOut, int* yOut)
 	WritePtr(yOut, (int)p.y);
 }
 
-int BR_Win32_SendMessage(void* hwnd, int msg, int lParam, int wParam)
+int BR_Win32_SendMessage(void* hwnd, int msg, int wParam, int lParam)
 {
-	return (int)SendMessage((HWND)hwnd, msg, lParam, wParam);
+	return (int)SendMessage((HWND)hwnd, msg, wParam, lParam);
 }
 
 void* BR_Win32_SetFocus(void* hwnd)

@@ -56,7 +56,7 @@ const int MIDI_WND_UNKNOWN      = 3;
 /******************************************************************************
 * Helper functions                                                            *
 ******************************************************************************/
-static MediaTrack* GetTrackAreaFromY (int y, int* offset)
+static MediaTrack* GetTrackAreaFromY (int y, int* offset, int* spacerSize)
 {
 	/* Check if Y is in some TCP track or it's envelopes, *
 	*  returned offset is always for returned track       */
@@ -66,10 +66,15 @@ static MediaTrack* GetTrackAreaFromY (int y, int* offset)
 
 	int trackEnd = 0;
 	int trackOffset = 0;
+	int trackSpacerSize = 0;
 	for (int i = 0; i <= GetNumTracks(); ++i)
 	{
 		MediaTrack* currentTrack = CSurf_TrackFromID(i, false);
 		int height = *(int*)GetSetMediaTrackInfo(currentTrack, "I_WNDH", NULL);
+
+		trackSpacerSize = GetTrackSpacerSize(currentTrack);
+		height += trackSpacerSize;
+
 		if (currentTrack == master && TcpVis(master))
 			height += GetMasterTcpGap();
 		trackEnd += height;
@@ -80,143 +85,31 @@ static MediaTrack* GetTrackAreaFromY (int y, int* offset)
 			break;
 		}
 		trackOffset += height;
+		trackSpacerSize = 0;
 	}
 
 	WritePtr(offset, (track) ? (trackOffset) : (0));
+	WritePtr(spacerSize, trackSpacerSize);
 	return track;
 }
 
-static MediaTrack* GetTrackFromY (int y, int* trackHeight, int* offset)
+static MediaTrack* GetTrackFromY (int y, int* trackHeight, int* offset, int* spacerSize)
 {
 	int trackOffset = 0;
 	int trackH = 0;
-	MediaTrack* track = GetTrackAreaFromY(y, &trackOffset);
+	int spacer = 0;
+	MediaTrack* track = GetTrackAreaFromY(y, &trackOffset, &spacer);
 	if (track)
 	{
-		trackH = GetTrackHeight(track, NULL);
+		trackH = GetTrackHeightWithSpacer(track);
 		if (y < trackOffset || y >= trackOffset + trackH)
 			track = NULL;
 	}
 
-	WritePtr(trackHeight, (track) ? (trackH)      : (0));
-	WritePtr(offset,      (track) ? (trackOffset) : (0));
+	WritePtr(trackHeight,  track ? trackH             : 0);
+	WritePtr(offset,       track ? trackOffset        : 0);
+	WritePtr(spacerSize,   (track && spacer) ? spacer : 0);
 	return track;
-}
-
-static MediaItem_Take* GetTakeFromItemY (MediaItem* item, int itemY, MediaTrack* track, int trackHeight, int* takeId)
-{
-	/* Does not check if Y is within the item, caller should handle that */
-
-	if (!CountTakes(item))
-		return NULL;
-
-	MediaItem_Take* take = NULL;
-	WritePtr(takeId, -1);
-
-	const int takeLanes = ConfigVar<int>("projtakelane").value_or(0);
-
-	// Take lanes displayed
-	if (GetBit(takeLanes, 0))
-	{
-		int itemH = GetItemHeight(item, NULL, trackHeight, 0);
-		int effTakeCount;
-		GetEffectiveTakeId(NULL, item, 0, &effTakeCount);
-		int takeH = itemH / effTakeCount; // average take height
-
-		if (takeH < GetMinTakeHeight(track, effTakeCount, trackHeight, itemH))
-			take = GetActiveTake(item);
-		else
-		{
-			int takeCount = CountTakes(item);
-			int effTakeId = 0;
-
-			// No hidden empty takes
-			if (effTakeCount == takeCount)
-			{
-				int id = itemY / takeH;
-				if (id > takeCount-1) // last take might be taller
-					id = takeCount-1;
-
-				take = GetTake(item, id);
-				WritePtr(takeId, id);
-
-				effTakeId = id;
-			}
-			// Empty takes hidden
-			else
-			{
-				int visibleTakes = 0;
-				for (int i = 0; i < takeCount; ++i)
-				{
-					if (MediaItem_Take* currentTake = GetTake(item, i))
-					{
-						int yStart = visibleTakes * takeH;
-						int yEnd = yStart + ((i == takeCount-1) ? (takeH*2) : (takeH)); // last take might be taller
-						if (itemY > yStart && itemY <= yEnd)
-						{
-							take = currentTake;
-							WritePtr(takeId, i);
-
-							break;
-						}
-						++visibleTakes;
-					}
-				}
-				effTakeId = visibleTakes;
-			}
-
-			// If last take, check it's not cropped
-			if (effTakeId == effTakeCount - 1 && IsLastTakeTooTall(itemH, takeH, effTakeCount, NULL))
-				if (itemY > takeH * effTakeCount) // take cropped - check Y is not outside it
-				{
-					WritePtr(takeId, -1);
-					take = NULL;
-				}
-		}
-	}
-	// Take lanes not displayed
-	else
-	{
-		take = GetActiveTake(item);
-		WritePtr(takeId, (int)GetMediaItemInfo_Value(item, "I_CURTAKE"));
-	}
-
-	return take;
-}
-
-static MediaItem* GetItemFromY (int y, double position, MediaItem_Take** take, int* takeId)
-{
-	int trackH, offset;
-	MediaTrack* track = GetTrackFromY(y, &trackH, &offset);
-	MediaItem* item = NULL;
-	int itemYStart = 0;
-
-	double iStartLast = GetMediaItemInfo_Value(GetTrackMediaItem(track, 0), "D_POSITION");
-	int count = CountTrackMediaItems(track);
-	for (int i = 0; i < count ; ++i)
-	{
-		MediaItem* currentItem = GetTrackMediaItem(track, i);
-		double iStart = GetMediaItemInfo_Value(currentItem, "D_POSITION");
-		double iEnd = GetMediaItemInfo_Value(currentItem, "D_LENGTH") + iStart;
-
-		if (position >= iStart && position <= iEnd)
-		{
-			if (iStart >= iStartLast)
-			{
-				int yStart = offset;                                                     // due to FIMP/overlapping items in lanes, check every
-				int yEnd = GetItemHeight(currentItem, &yStart, trackH, yStart) + yStart; // item - last one closest to cursor and whose height
-				if (y > yStart && y < yEnd)                                              // overlaps with cursor Y position is the correct one
-				{
-					item = currentItem;
-					itemYStart = yStart;
-				}
-			}
-			iStartLast = iStart;
-		}
-	}
-
-	WritePtr(take, GetTakeFromItemY(item, y-itemYStart, track, trackH, takeId));
-	return item;
 }
 
 static bool IsPointInArrange (const POINT& p, bool checkPointVisibilty = true, HWND* wndFromPoint = NULL)
@@ -357,11 +250,8 @@ MediaItem* ItemAtMouseCursor (double* position, MediaItem_Take** takeAtMouse /*=
 	POINT p; GetCursorPos(&p);
 	if (IsPointInArrange(p))
 	{
-		int y = TranslatePointToArrangeScrollY(p);
-		double pos = PositionAtArrangePoint(p);
-
-		WritePtr(position, pos);
-		return GetItemFromY(y, pos, takeAtMouse, NULL);
+		WritePtr(position, PositionAtArrangePoint(p));
+		return GetItemFromPoint(p.x, p.y, true, takeAtMouse);
 	}
 	WritePtr(position, -1.0);
 	return NULL;
@@ -372,12 +262,9 @@ MediaItem_Take* TakeAtMouseCursor (double* position)
 	POINT p; GetCursorPos(&p);
 	if (IsPointInArrange(p))
 	{
+		WritePtr(position, PositionAtArrangePoint(p));
 		MediaItem_Take* take = NULL;
-		int y = TranslatePointToArrangeScrollY(p);
-		double pos = PositionAtArrangePoint(p);
-
-		WritePtr(position, pos);
-		GetItemFromY(y, pos, &take, NULL);
+		GetItemFromPoint(p.x, p.y, true, &take);
 		return take;
 	}
 	WritePtr(position, -1.0);
@@ -393,15 +280,15 @@ MediaTrack* TrackAtMouseCursor (int* context, double* position)
 	double cursorPosition = -1;
 
 	// Check TCP/MCP
-	int tcp;
-	track = HwndToTrack(hwnd, &tcp, p);
+	int hwndContext;
+	track = HwndToTrack(hwnd, &hwndContext, p);
 	if (track)
-		trackContext = (tcp == 1) ? (0) : (1);
+		trackContext = (hwndContext & HwndToTrack_TCP) ? (0) : (1);
 
 	// Nothing in TCP/MCP, check arrange
 	if (!track && hwnd == GetArrangeWnd() && IsPointInArrange(p, false))
 	{
-		track = GetTrackFromY(TranslatePointToArrangeScrollY(p), NULL, NULL);
+		track = GetTrackFromY(TranslatePointToArrangeScrollY(p), NULL, NULL, NULL);
 		if (track)
 			trackContext = 2;
 		cursorPosition = PositionAtArrangePoint(p);
@@ -482,6 +369,11 @@ TrackEnvelope* BR_MouseInfo::GetEnvelope ()
 int BR_MouseInfo::GetTakeId ()
 {
 	return m_mouseInfo.takeId;
+}
+
+int BR_MouseInfo::GetAutomationItem ()
+{
+	return m_mouseInfo.envAiId;
 }
 
 int BR_MouseInfo::GetEnvelopePoint ()
@@ -617,6 +509,7 @@ takeEnvelope    (false),
 inlineMidi      (false),
 position        (-1),
 takeId          (-1),
+envAiId         (-1),
 envPointId      (-1),
 stretchMarkerId (-1),
 noteRow         (-1),
@@ -685,12 +578,14 @@ void BR_MouseInfo::GetContext (const POINT& p)
 		// MCP and TCP
 		if (!found && ((m_mode & BR_MouseInfo::MODE_ALL) || (m_mode & BR_MouseInfo::MODE_MCP_TCP)))
 		{
-			int context;
-			if ((mouseInfo.track = HwndToTrack(hwnd, &context, p)))
+			int hwndContext;
+			if ((mouseInfo.track = HwndToTrack(hwnd, &hwndContext, p)))
 			{
-				mouseInfo.window = (context == 1) ? "tcp" : "mcp";
+				mouseInfo.window = (hwndContext & HwndToTrack_TCP) ? "tcp" : "mcp";
 				mouseInfo.segment = "track";
 				found = true;
+				if (hwndContext & HwndToTrack_Spacer)
+					mouseInfo.details = "spacer";
 			}
 			else if ((mouseInfo.envelope = HwndToEnvelope(hwnd, p)))
 			{
@@ -698,9 +593,9 @@ void BR_MouseInfo::GetContext (const POINT& p)
 				mouseInfo.segment = "envelope";
 				found = true;
 			}
-			else if (context != 0)
+			else if (hwndContext != 0)
 			{
-				mouseInfo.window = (context == 1) ? "tcp" : "mcp";
+				mouseInfo.window = (hwndContext & HwndToTrack_TCP) ? "tcp" : "mcp";
 				mouseInfo.segment = "empty";
 				found = true;
 			}
@@ -713,8 +608,8 @@ void BR_MouseInfo::GetContext (const POINT& p)
 			{
 				int mouseY = TranslatePointToArrangeScrollY(p);
 				list<TrackEnvelope*> laneEnvs;
-				int height, offset;
-				this->GetTrackOrEnvelopeFromY(mouseY, &mouseInfo.envelope, &mouseInfo.track, ((m_mode & BR_MouseInfo::MODE_ALL) || (m_mode & BR_MouseInfo::MODE_ARRANGE)) ? &laneEnvs : NULL, &height, &offset);
+				int height, offset, spacerSize;
+				this->GetTrackOrEnvelopeFromY(mouseY, &mouseInfo.envelope, &mouseInfo.track, ((m_mode & BR_MouseInfo::MODE_ALL) || (m_mode & BR_MouseInfo::MODE_ARRANGE)) ? &laneEnvs : NULL, &height, &offset, &spacerSize);
 
 				if ((m_mode & BR_MouseInfo::MODE_ALL) || (m_mode & BR_MouseInfo::MODE_ARRANGE))
 				{
@@ -730,7 +625,7 @@ void BR_MouseInfo::GetContext (const POINT& p)
 						if (!(m_mode & BR_MouseInfo::MODE_IGNORE_ENVELOPE_LANE_SEGMENT))
 						{
 							BR_Envelope envelope(mouseInfo.envelope);
-							trackEnvHit = this->IsMouseOverEnvelopeLine(envelope, height-2*ENV_GAP, offset+ENV_GAP, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, &mouseInfo.envPointId);
+							trackEnvHit = this->IsMouseOverEnvelopeLine(envelope, height-2*ENV_GAP, offset+ENV_GAP, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, &mouseInfo.envAiId, &mouseInfo.envPointId);
 						}
 
 						if      (trackEnvHit == 1) mouseInfo.details = "env_point";
@@ -742,7 +637,7 @@ void BR_MouseInfo::GetContext (const POINT& p)
 					else if (mouseInfo.track)
 					{
 						mouseInfo.segment = "track";
-						mouseInfo.item = GetItemFromY(mouseY, mousePos, &mouseInfo.take, &mouseInfo.takeId);
+						mouseInfo.item = GetItemFromPoint(p.x, p.y, true, &mouseInfo.take);
 
 						int trackEnvHit      = 0;
 						int takeEnvHit       = 0;
@@ -751,7 +646,7 @@ void BR_MouseInfo::GetContext (const POINT& p)
 						{
 							// Check track lane for track envelope
 							MediaItem_Take* activeTake = GetActiveTake(mouseInfo.item);
-							trackEnvHit = (IsLocked(TRACK_ENV)) ? 0 : this->IsMouseOverEnvelopeLineTrackLane(mouseInfo.track, height, offset, laneEnvs, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, &mouseInfo.envelope, &mouseInfo.envPointId);
+							trackEnvHit = IsLocked(TRACK_ENV) ? 0 : this->IsMouseOverEnvelopeLineTrackLane(mouseInfo.track, height, offset, laneEnvs, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, &mouseInfo.envelope, &mouseInfo.envAiId, &mouseInfo.envPointId);
 
 							// Check track lane for take envelope (only if take is active - REAPER doesn't allow editing of envelopes of inactive takes)
 							int takeHeight = -666;
@@ -774,11 +669,8 @@ void BR_MouseInfo::GetContext (const POINT& p)
 						}
 
 						// Track envelope takes priority
-						if (trackEnvHit != 0)
-						{
-							if      (trackEnvHit == 1) mouseInfo.details = "env_point";
-							else if (trackEnvHit == 2) mouseInfo.details = "env_segment";
-						}
+						if      (trackEnvHit == 1) mouseInfo.details = "env_point";
+						else if (trackEnvHit == 2) mouseInfo.details = "env_segment";
 						// Item and things inside it
 						else if (mouseInfo.item)
 						{
@@ -811,6 +703,10 @@ void BR_MouseInfo::GetContext (const POINT& p)
 								}
 							}
 						}
+						else if (spacerSize && mouseY >= offset && mouseY < offset + spacerSize)
+						{
+							mouseInfo.details = "spacer";
+						}
 						// No items, no envelopes, no nothing
 						else
 						{
@@ -825,7 +721,7 @@ void BR_MouseInfo::GetContext (const POINT& p)
 				else
 				{
 					mouseInfo.envelope = NULL; // in case GetTrackOrEnvelopeFromY() found something
-					GetItemFromY(mouseY, mousePos, &mouseInfo.take, nullptr);
+					GetItemFromPoint(p.x, p.y, true, &mouseInfo.take);
 					if (mouseInfo.track && IsOpenInInlineEditor(mouseInfo.take))
 					{
 						int takeOffset;
@@ -865,6 +761,10 @@ bool BR_MouseInfo::GetContextMIDI (POINT p, HWND hwnd, BR_MouseInfo::MouseInfo& 
 		ScreenToClient(segmentHwnd, &p);
 		RECT r; GetClientRect(segmentHwnd, &r);
 
+		LONG ruler_h = MIDI_RULER_H;
+		if (const auto dpi256 = hidpi::GetDpiForWindow(mouseInfo.midiEditor))
+			ruler_h = (ruler_h * dpi256) / 256;
+
 		// ignoring extra flags from GetPianoRoll() (eg. custom note order mode=0x10000)
 		mouseInfo.pianoRollMode = midiEditor.GetPianoRoll() & 0xffff;
 
@@ -893,7 +793,7 @@ bool BR_MouseInfo::GetContextMIDI (POINT p, HWND hwnd, BR_MouseInfo::MouseInfo& 
 			}
 
 			// Check ruler
-			if (p.y < MIDI_RULER_H)
+			if (p.y < ruler_h)
 			{
 				if      (cursorSegment == MIDI_WND_NOTEVIEW) mouseInfo.segment = "ruler";
 				else if (cursorSegment == MIDI_WND_KEYBOARD) mouseInfo.segment = "unknown";
@@ -958,7 +858,7 @@ bool BR_MouseInfo::GetContextMIDI (POINT p, HWND hwnd, BR_MouseInfo::MouseInfo& 
 					else if (cursorSegment == MIDI_WND_NOTEVIEW) mouseInfo.segment = "notes";
 
 					// This is mouse Y position counting from the bottom - make sure it's not outside valid, drawable note range
-					int realMouseY = (MIDI_RULER_H - p.y) - ((midiEditor.GetVPos() - 128) * midiEditor.GetVZoom());
+					int realMouseY = (ruler_h - p.y) - ((midiEditor.GetVPos() - 128) * midiEditor.GetVZoom());
 					if (realMouseY > 0)
 					{
 						bool processKeyboardSeparately = true;
@@ -1238,60 +1138,101 @@ int BR_MouseInfo::IsMouseOverStretchMarker (MediaItem* item, MediaItem_Take* tak
 	return returnId;
 }
 
-int BR_MouseInfo::IsMouseOverEnvelopeLine (BR_Envelope& envelope, int drawableEnvHeight, int yOffset, int mouseDisplayX, int mouseY, double mousePos, double arrangeStart, double arrangeZoom, int* pointUnderMouse)
+int BR_MouseInfo::IsMouseOverEnvelopeLine (BR_Envelope& envelope, int drawableEnvHeight, int yOffset, int mouseDisplayX, int mouseY, double mousePos, double arrangeStart, double arrangeZoom, int* aiUnderMouse, int* pointUnderMouse)
 {
 	/*  Return values: 0 -> no hit, 1 -> over point, 2 - > over segment */
 
 	int mouseHit = 0;
 	int pointId  = -1;
+	int aiId     = -1;
 
 	// Check if mouse is in drawable part of envelope lane where line resides
 	if (mouseY >= yOffset && mouseY < yOffset + drawableEnvHeight)
 	{
-		double mousePosLeft = mousePos - 1/arrangeZoom * ENV_HIT_POINT*2;
-		double mousePosRight = mousePos + 1/arrangeZoom * ENV_HIT_POINT*2;
+		const int tempoHit = envelope.IsTempo() ? ENV_HIT_POINT : 0; // for some reason, tempo points have double up/down hit area
+		const auto hitTestEnvPoint = [&](double pointPos, double pointValue) {
+			const int x = RoundToInt(arrangeZoom * (pointPos - arrangeStart));
+			const int y = yOffset + drawableEnvHeight - RoundToInt(envelope.NormalizedDisplayValue(pointValue) * drawableEnvHeight);
+			return CheckBounds(mouseDisplayX, x - ENV_HIT_POINT, x + ENV_HIT_POINT_LEFT) && CheckBounds(mouseY, y - ENV_HIT_POINT - tempoHit, y + ENV_HIT_POINT_DOWN + tempoHit);
+		};
 
-		int prevId = envelope.FindPrevious(mousePos);
-		int nextId = prevId + 1;
-
-		int tempoHit = (envelope.IsTempo()) ? (ENV_HIT_POINT) : (0); // for some reason, tempo points have double up/down hit area
+		const double mouseHitPad = 1/arrangeZoom * ENV_HIT_POINT*2;
+		const auto mousePosRange = std::make_pair(mousePos - mouseHitPad, mousePos + mouseHitPad);
 		bool found = false;
 
 		// Check surrounding points first - they take priority over segment
-		if (!found)
 		{
-			// Check all the points around mouse cursor position
-			// gotcha: since point can be partially visible even when it's position is not within arrange start/end we don't check if within bounds
-			double prevPos, prevVal;
-			while (envelope.GetPoint(prevId, &prevPos, &prevVal, NULL, NULL) && CheckBounds(prevPos, mousePosLeft, mousePosRight))
+			TrackEnvelope *trEnv = envelope.GetPointer();
+			const int aiCount = CountAutomationItems(trEnv);
+			for (int ai = 0; ai < aiCount; ai++)
 			{
-				int x = RoundToInt(arrangeZoom * (prevPos - arrangeStart));
-				int y = yOffset + drawableEnvHeight - RoundToInt(envelope.NormalizedDisplayValue(prevVal) * drawableEnvHeight);
-				if (CheckBounds(mouseDisplayX, x - ENV_HIT_POINT, x + ENV_HIT_POINT_LEFT) && CheckBounds(mouseY, y - ENV_HIT_POINT - tempoHit, y + ENV_HIT_POINT_DOWN + tempoHit))
+				const double aiPos = GetSetAutomationItemInfo(trEnv, ai, "D_POSITION", 0, false);
+				const double aiLen = GetSetAutomationItemInfo(trEnv, ai, "D_LENGTH", 0, false);
+				if (mousePos < aiPos || mousePos > aiPos + aiLen)
+					continue;
+
+				static const int aiVisibleFlag = atof(GetAppVersion()) <= 7.45 ? 0x10000000 : 0; // p=2888669
+				const int prevId = GetEnvelopePointByTimeEx(trEnv, ai | aiVisibleFlag, mousePos);
+				int points[] {prevId, prevId + 1};
+				for (int &pi : points)
 				{
-					mouseHit = 1;
-					pointId = prevId;
-					found = true;
-					break;
+					const int inc = &pi == &points[0] ? -1 : 1;
+
+					for (double pos, value; GetEnvelopePointEx(trEnv, ai, pi, &pos, &value, nullptr, nullptr, nullptr) && CheckBounds(pos, mousePosRange.first, mousePosRange.second); pi += inc)
+					{
+						if (envelope.GetFaderMode())
+							value = ScaleFromEnvelopeMode(envelope.GetFaderMode(), value);
+
+						if (hitTestEnvPoint(pos, value))
+						{
+							mouseHit = 1;
+							pointId = pi;
+							found = true;
+							break;
+						}
+					}
+
+					if (found)
+						break;
 				}
-				--prevId;
+
+				aiId = ai;
+			}
+		}
+		// test if underlying envelope outside of automation items is bypassed (#1488)
+		if (aiId < 0)
+		{
+			int aiOptions = envelope.GetAIoptions(); // -1 == use project default
+			if (aiOptions < 0) aiOptions = *ConfigVar<int>("pooledenvattach");
+			if (aiOptions & 4)
+			{
+				mouseHit = 0;
+				found = true;
 			}
 		}
 		if (!found)
 		{
-			double nextPos, nextVal;
-			while (envelope.GetPoint(nextId, &nextPos, &nextVal, NULL, NULL) && CheckBounds(nextPos, mousePosLeft, mousePosRight))
+			// Check all the points around mouse cursor position
+			// gotcha: since point can be partially visible even when it's position is not within arrange start/end we don't check if within bounds
+			const int prevId = envelope.FindPrevious(mousePos);
+			int points[] {prevId, prevId + 1};
+			for (int &pi : points)
 			{
-				int x = RoundToInt(arrangeZoom * (nextPos - arrangeStart));
-				int y = yOffset + drawableEnvHeight - RoundToInt(envelope.NormalizedDisplayValue(nextVal) * drawableEnvHeight);
-				if (CheckBounds(mouseDisplayX, x - ENV_HIT_POINT, x + ENV_HIT_POINT_LEFT) && CheckBounds(mouseY, y - ENV_HIT_POINT - tempoHit, y + ENV_HIT_POINT_DOWN + tempoHit))
+				const int inc = &pi == &points[0] ? -1 : 1;
+
+				for (double pos, value; envelope.GetPoint(pi, &pos, &value, NULL, NULL) && CheckBounds(pos, mousePosRange.first, mousePosRange.second); pi += inc)
 				{
-					mouseHit = 1;
-					pointId = nextId;
-					found = true;
-					break;
+					if (hitTestEnvPoint(pos, value))
+					{
+						mouseHit = 1;
+						pointId = pi;
+						found = true;
+						break;
+					}
 				}
-				++nextId;
+
+				if (found)
+					break;
 			}
 		}
 
@@ -1307,11 +1248,12 @@ int BR_MouseInfo::IsMouseOverEnvelopeLine (BR_Envelope& envelope, int drawableEn
 			}
 		}
 	}
+	WritePtr(aiUnderMouse,    aiId);
 	WritePtr(pointUnderMouse, pointId);
 	return mouseHit;
 }
 
-int BR_MouseInfo::IsMouseOverEnvelopeLineTrackLane (MediaTrack* track, int trackHeight, int trackOffset, list<TrackEnvelope*>& laneEnvs, int mouseDisplayX, int mouseY, double mousePos, double arrangeStart, double arrangeZoom, TrackEnvelope** trackEnvelope, int* pointUnderMouse)
+int BR_MouseInfo::IsMouseOverEnvelopeLineTrackLane (MediaTrack* track, int trackHeight, int trackOffset, list<TrackEnvelope*>& laneEnvs, int mouseDisplayX, int mouseY, double mousePos, double arrangeStart, double arrangeZoom, TrackEnvelope** trackEnvelope, int* aiUnderMouse, int* pointUnderMouse)
 {
 	/* laneEnv list should hold all track envelopes that have their own lane so *
 	*  we don't have to check for their visibility in track lane (chunks are    *
@@ -1367,7 +1309,7 @@ int BR_MouseInfo::IsMouseOverEnvelopeLineTrackLane (MediaTrack* track, int track
 						int envOffset = trackOffset + trackGapTop + i*envLaneH + ENV_GAP;
 						BR_Envelope envelope(trackLaneEnvs[i]);
 
-						mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, pointUnderMouse);
+						mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, aiUnderMouse, pointUnderMouse);
 						if (mouseHit != 0)
 							envelopeUnderMouse = envelope.GetPointer();
 						break;
@@ -1386,7 +1328,7 @@ int BR_MouseInfo::IsMouseOverEnvelopeLineTrackLane (MediaTrack* track, int track
 					int envOffset = trackOffset + trackGapTop + ENV_GAP;
 					BR_Envelope envelope(trackLaneEnvs[i]);
 
-					mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, pointUnderMouse);
+					mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, aiUnderMouse, pointUnderMouse);
 					if (mouseHit != 0)
 					{
 						envelopeUnderMouse = envelope.GetPointer();
@@ -1442,7 +1384,7 @@ int BR_MouseInfo::IsMouseOverEnvelopeLineTake (MediaItem_Take* take, int takeHei
 						int envOffset = takeOffset + ENV_GAP + + envLaneH * i;
 						BR_Envelope envelope(envelopes[i]);
 
-						mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, pointUnderMouse);
+						mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, nullptr, pointUnderMouse);
 						if (mouseHit != 0)
 							envelopeUnderMouse = envelope.GetPointer();
 						break;
@@ -1461,7 +1403,7 @@ int BR_MouseInfo::IsMouseOverEnvelopeLineTake (MediaItem_Take* take, int takeHei
 					int envOffset = takeOffset + ENV_GAP;
 					BR_Envelope envelope(envelopes[i]);
 
-					mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, pointUnderMouse);
+					mouseHit = this->IsMouseOverEnvelopeLine(envelope, envHeight, envOffset, mouseDisplayX, mouseY, mousePos, arrangeStart, arrangeZoom, nullptr, pointUnderMouse);
 					if (mouseHit != 0)
 					{
 						envelopeUnderMouse = envelope.GetPointer();
@@ -1530,7 +1472,7 @@ bool BR_MouseInfo::SortEnvHeightsById (const pair<int,int>& left, const pair<int
 	return left.second < right.second;
 }
 
-void BR_MouseInfo::GetTrackOrEnvelopeFromY (int y, TrackEnvelope** _envelope, MediaTrack** _track, list<TrackEnvelope*>* envelopes, int* height, int* offset)
+void BR_MouseInfo::GetTrackOrEnvelopeFromY (int y, TrackEnvelope** _envelope, MediaTrack** _track, list<TrackEnvelope*>* envelopes, int* height, int* offset, int* spacerSize)
 {
 	/* If Y is at track get track pointer and all envelopes that have  *
 	*  control panels in TCP. If Y is at envelope get the envelope and *
@@ -1541,55 +1483,45 @@ void BR_MouseInfo::GetTrackOrEnvelopeFromY (int y, TrackEnvelope** _envelope, Me
 
 	int elementOffset = 0;
 	int elementHeight = 0;
-	MediaTrack* track = GetTrackAreaFromY(y, &elementOffset);
+	int spacer = 0;
+	MediaTrack* track = GetTrackAreaFromY(y, &elementOffset, &spacer);
 	TrackEnvelope* envelope = NULL;
 	if (track)
 	{
-		elementHeight = GetTrackHeight(track, NULL);
-		vector<pair<int,int>> envHeights;
-		bool yInTrack = (y < elementOffset + elementHeight) ? true : false;
+		const bool yInTrack = y < elementOffset + elementHeight;
+		const int count = CountTrackEnvelopes(track);
+		elementHeight = GetTrackHeightWithSpacer(track);
 
-		int count = CountTrackEnvelopes(track);
 		for (int i = 0; i < count; ++i)
 		{
 			TrackEnvelope *env = GetTrackEnvelope(track, i);
+			const int envH = static_cast<int>(GetEnvelopeInfo_Value(env, "I_TCPH"));
+			const int envHused = static_cast<int>(GetEnvelopeInfo_Value(env, "I_TCPH_USED"));
+			if (envH < 1 || envHused < 1) continue;
 
-			if (GetEnvelopeInfo_Value(env,"I_TCPH") < 1.0) continue;
-			if (GetEnvelopeInfo_Value(env,"I_TCPY") < elementHeight) continue; // does not have an envcp
+			int envY = static_cast<int>(GetEnvelopeInfo_Value(env, "I_TCPY"));
+			if (envY < elementHeight - spacer) continue; // does not have an envcp
+			envY += elementOffset;
 
 			if (yInTrack)
 			{
 				if (envelopes)
 					envelopes->push_back(env);
 			}
-			else
+			else if (y >= envY && y < envY + envH)
 			{
-				const int envHeight = static_cast<int>(GetEnvelopeInfo_Value(env,"I_TCPH"));
-				const int envId = i;
-				envHeights.push_back(make_pair(envHeight, envId));
-			}
-		}
-
-		if (!yInTrack)
-		{
-			int envelopeStart = elementOffset + elementHeight;
-			for (size_t i = 0; i < envHeights.size(); ++i)
-			{
-				int envelopeEnd = envelopeStart + envHeights[i].first;
-				if (y >= envelopeStart && y < envelopeEnd)
-				{
-					envelope = GetTrackEnvelope(track, envHeights[i].second);
-					elementHeight = envHeights[i].first;
-					elementOffset = envelopeStart;
-					break;
-				}
-				envelopeStart += envHeights[i].first;
+				// report the height without the AI label gap, but still use the full height for detection under mouse
+				envelope = env;
+				elementOffset += static_cast<int>(GetEnvelopeInfo_Value(env, "I_TCPY_USED"));
+				elementHeight = envHused;
+				break;
 			}
 		}
 	}
 
-	WritePtr(_envelope, envelope);
-	WritePtr(_track,    track);
-	WritePtr(height,    elementHeight);
-	WritePtr(offset,    elementOffset);
+	WritePtr(_envelope,  envelope);
+	WritePtr(_track,     track);
+	WritePtr(height,     elementHeight);
+	WritePtr(offset,     elementOffset);
+	WritePtr(spacerSize, spacer);
 }

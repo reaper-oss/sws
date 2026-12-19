@@ -127,6 +127,21 @@ MediaTrack* g_trNote = NULL;
 bool g_internalMkrRgnChange = false;
 
 
+SNM_TrackNotes *SNM_TrackNotes::find(MediaTrack *track)
+{
+	const GUID *guid = TrackToGuid(track);
+	if (!guid)
+		return nullptr;
+
+	for (int i = 0; i < g_SNM_TrackNotes.Get()->GetSize(); ++i)
+	{
+		SNM_TrackNotes *notes = g_SNM_TrackNotes.Get()->Get(i);
+		if (GuidsEqual(guid, notes->GetGUID()))
+			return notes;
+	}
+	return nullptr;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // NotesWnd
 ///////////////////////////////////////////////////////////////////////////////
@@ -222,6 +237,7 @@ void NotesWnd::OnInitDlg()
 	m_parentVwnd.AddChild(&m_bigNotes);
 
 	g_prevNotesType = -1; // will force refresh
+	memset(g_lastText, 0, sizeof(g_lastText));
 	SetType(BOUNDED(g_notesType, 0, m_cbType.GetCount()-1)); // + Update()
 
 /* see OnTimer()
@@ -254,16 +270,25 @@ void NotesWnd::SetType(int _type)
 }
 
 void NotesWnd::SetText(const char* _str, bool _addRN) {
-	if (_str) {
-		if (_addRN) GetStringWithRN(_str, g_lastText, sizeof(g_lastText));
-		else lstrcpyn(g_lastText, _str, sizeof(g_lastText));
-		m_settingText = true;
-		SetWindowText(m_edit, g_lastText);
-		m_settingText = false;
+	if (!_str)
+		return;
+
+	char rnStr[sizeof(g_lastText)];
+	if (_addRN) {
+		GetStringWithRN(_str, rnStr, sizeof(rnStr));
+		_str = &rnStr[0];
 	}
+
+	if(!strcmp(_str, g_lastText))
+		return;
+
+	lstrcpyn(g_lastText, _str, sizeof(g_lastText));
+	m_settingText = true;
+	SetWindowText(m_edit, g_lastText);
+	m_settingText = false;
 }
 
-void NotesWnd::RefreshGUI() 
+void NotesWnd::RefreshGUI()
 {
 	bool bHide = true;
 	switch(g_notesType)
@@ -769,18 +794,11 @@ void NotesWnd::SaveCurrentTrackNotes(bool _wantUndo)
 	if (g_trNote && CSurf_TrackToID(g_trNote, false) >= 0)
 	{
 		GetWindowText(m_edit, g_lastText, sizeof(g_lastText));
-		bool found = false;
-		for (int i=0; i < g_SNM_TrackNotes.Get()->GetSize(); i++) 
-		{
-			if (g_SNM_TrackNotes.Get()->Get(i)->GetTrack() == g_trNote)
-			{
-				g_SNM_TrackNotes.Get()->Get(i)->SetNotes(g_lastText); // CRLF removed only when saving the project..
-				found = true;
-				break;
-			}
-		}
-		if (!found)
+		if (SNM_TrackNotes *notes = SNM_TrackNotes::find(g_trNote))
+			notes->SetNotes(g_lastText); // CRLF removed only when saving the project
+		else
 			g_SNM_TrackNotes.Get()->Add(new SNM_TrackNotes(nullptr, TrackToGuid(g_trNote), g_lastText));
+
 		if (_wantUndo)
 			Undo_OnStateChangeEx2(NULL, __LOCALIZE("Edit track notes","sws_undo"), UNDO_STATE_MISCCFG, -1); //JFB TODO? -1 to replace?
 		else
@@ -1007,11 +1025,11 @@ int NotesWnd::UpdateTrackNotes()
 		{
 			g_trNote = selTr;
 
-			for (int i=0; i < g_SNM_TrackNotes.Get()->GetSize(); i++)
-				if (g_SNM_TrackNotes.Get()->Get(i)->GetTrack() == g_trNote) {
-					SetText(g_SNM_TrackNotes.Get()->Get(i)->GetNotes());
-					return REQUEST_REFRESH;
-				}
+			if (SNM_TrackNotes *notes = SNM_TrackNotes::find(g_trNote))
+			{
+				SetText(notes->GetNotes());
+				return REQUEST_REFRESH;
+			}
 
 			g_SNM_TrackNotes.Get()->Add(new SNM_TrackNotes(nullptr, TrackToGuid(g_trNote), ""));
 			SetText("");
@@ -1291,7 +1309,9 @@ bool ImportSubRipFile(const char* _fn)
 	if (FILE* f = fopenUTF8(_fn, "rt"))
 	{
 		char buf[1024];
-		while(fgets(buf, sizeof(buf), f) && *buf)
+		if (fgets(buf, 4, f) && strcmp("\xEF\xBB\xBF", buf)) // UTF-8 BOM
+			rewind(f);
+		while (fgets(buf, sizeof(buf), f) && *buf)
 		{
 			if (int num = atoi(buf))
 			{
@@ -1662,6 +1682,7 @@ void OpenNotes(COMMAND_T* _ct)
 			newType = g_notesType;
 
 		w->Show(g_notesType == newType /* i.e toggle */, true);
+
 		w->SetType(newType);
 
 		if (!g_locked)
@@ -1688,36 +1709,28 @@ int IsNotesLocked(COMMAND_T*) {
 /******************************************************************************
 * ReaScript export #755                                                       *
 ******************************************************************************/
-const char* NFDoGetSWSTrackNotes(MediaTrack* track)
+const char* NF_GetSWSTrackNotes(MediaTrack* track)
 {
-	for (int i = 0; i < g_SNM_TrackNotes.Get()->GetSize(); i++) {
-		if (g_SNM_TrackNotes.Get()->Get(i)->GetTrack() == track) {
-			return g_SNM_TrackNotes.Get()->Get(i)->GetNotes();
-			break;
-		}
-	}
-
-	return "";
+	SNM_TrackNotes* notes = SNM_TrackNotes::find(track);
+	return notes ? notes->GetNotes() : "";
 }
 
-void NFDoSetSWSTrackNotes(MediaTrack* track, const char* buf)
+void NF_SetSWSTrackNotes(MediaTrack* track, const char* buf)
 {
-	if (MarkProjectDirty)
-		MarkProjectDirty(NULL);
+	if (!track)
+		return;
 
-	for (int i = 0; i < g_SNM_TrackNotes.Get()->GetSize(); i++) {
+	MarkProjectDirty(NULL);
 
-		if (g_SNM_TrackNotes.Get()->Get(i)->GetTrack() == track) {
-			g_SNM_TrackNotes.Get()->Get(i)->SetNotes(buf);
+	if (SNM_TrackNotes* notes = SNM_TrackNotes::find(track))
+	{
+		notes->SetNotes(buf);
 
-			// update displayed text if Notes window is visible and notes for set track are displayed
-			if (NotesWnd* w = g_notesWndMgr.Get()) {
-				if (w->IsWndVisible() && g_notesType == SNM_NOTES_TRACK && g_trNote == track) {
-					w->SetText(buf);
-				}
-			}
-			return;
-		}		
+		// update displayed text if Notes window is visible and notes for set track are displayed
+		NotesWnd* w = g_notesWndMgr.Get();
+		if (w && w->IsWndVisible() && g_notesType == SNM_NOTES_TRACK && g_trNote == track)
+			w->SetText(buf);
+		return;
 	}
 
 	// tracknote for the track doesn't exist yet, add new one 
@@ -1803,4 +1816,27 @@ void NF_DoUpdateSWSMarkerRegionSubWindow()
 		if (w->IsWndVisible() && g_notesType <= SNM_NOTES_MKRRGN_SUB && g_notesType >= SNM_NOTES_MKR_SUB)
 			w->ForceUpdateMkrRgnNameOrSub(g_notesType);
 	}
+}
+
+const char* JB_GetSWSExtraProjectNotes(ReaProject* project)
+{
+	return g_prjNotes.Get(project)->Get();
+}
+
+void JB_SetSWSExtraProjectNotes(ReaProject* project, const char* buf)
+{
+	MarkProjectDirty(project);
+
+	g_prjNotes.Get(project)->Set(buf);
+
+	// update displayed text if the project is frontmost, the Notes window is visible and notes for project extra are displayed
+	if (g_prjNotes.Get(project) == g_prjNotes.Get(NULL))
+	{
+		if (NotesWnd* w = g_notesWndMgr.Get()) {
+			if (w->IsWndVisible() && g_notesType == SNM_NOTES_PROJECT_EXTRA) {
+				w->SetText(buf);
+			}
+		}
+	}
+	return;
 }

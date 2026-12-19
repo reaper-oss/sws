@@ -81,6 +81,7 @@ void SetVertPos(HWND hwnd, int iTrack, bool bPixels, int iExtra = 0) // 1 based 
 	{
 		MediaTrack* track = CSurf_TrackFromID(i, false);
 		int iHeight = *(int*)GetSetMediaTrackInfo(track, "I_WNDH", NULL);
+		iHeight += GetTrackSpacerSize(track);
 		if (track == masterTrack && TcpVis(track)) iHeight += GetMasterTcpGap();
 		if (!bPixels && i < iTrack)
 			si.nPos += iHeight;
@@ -141,9 +142,10 @@ void VertZoomRange(int iFirst, int iNum, bool* bZoomed, bool bMinimizeOthers, bo
 			{
 				SetMediaTrackInfo_Value(tr, "I_HEIGHTOVERRIDE", locked ? minTrackHeight : 0);
 				iMinimizedTracks += 1;
-			}		
+			}
 		}
 
+		TrackList_AdjustWindows(true); // required in v6.76+ to recompute zoom before action 40112
 		Main_OnCommand(40112, 0); // Zoom out vert to minimize envelope lanes too (since vZoom is now 0) (calls refresh)
 		if (iMinimizedTracks <= 1) // ignore master track since there can be no items on it
 			return;
@@ -168,15 +170,20 @@ void VertZoomRange(int iFirst, int iNum, bool* bZoomed, bool bMinimizeOthers, bo
 				{
 					int trackHeight = 0;
 					if (obeyHeightLock && locked)
+					{
 						trackHeight = static_cast<int>(GetMediaTrackInfo_Value(tr, "I_HEIGHTOVERRIDE"));
+						trackHeight += GetTrackSpacerSize(tr);
+					}
 					else
-						trackHeight = GetTrackHeightFromVZoomIndex(tr, 0);
+						trackHeight = GetTrackHeightWithSpacer(tr);
 
 					trackHeight += CountTrackEnvelopePanels(tr) * GetEnvHeightFromTrackHeight(trackHeight);
 					iNotZoomedSize += trackHeight;
 				}
 			}
 		}
+		if (iZoomed < 1)
+			return; // all selected tracks are locked, nothing to do
 		// Pixels we have to work with will all the sel tracks and their envelopes
 		iTotalHeight -= iNotZoomedSize;
 		int iEachHeight = iTotalHeight / iZoomed;
@@ -188,7 +195,11 @@ void VertZoomRange(int iFirst, int iNum, bool* bZoomed, bool bMinimizeOthers, bo
 			for (int i = 0; i < iNum; i++)
 			{
 				if (bZoomed[i] && i + iFirst <= lastTrackId) // don't check envelope lanes height for the last track if includeEnvelopes == true
-					iLanesHeight += CountTrackEnvelopePanels(CSurf_TrackFromID(i + iFirst, false)) * GetEnvHeightFromTrackHeight(iEachHeight);
+				{
+					MediaTrack *track = CSurf_TrackFromID(i + iFirst, false);
+					iLanesHeight += CountTrackEnvelopePanels(track) * GetEnvHeightFromTrackHeight(iEachHeight);
+					iLanesHeight += GetTrackSpacerSize(track, false, &iEachHeight);
+				}
 			}
 			if (iEachHeight * iZoomed + iLanesHeight <= iTotalHeight)
 				break;
@@ -222,7 +233,7 @@ void VertZoomRange(int iFirst, int iNum, bool* bZoomed, bool bMinimizeOthers, bo
 			if (bZoomed[i])
 			{
 				if (i + 1 == iNum)
-					iEachHeight +=leftOverHeight;
+					iEachHeight += leftOverHeight;
 				MediaTrack* tr = CSurf_TrackFromID(i + iFirst, false);
 				if (!obeyHeightLock || !GetMediaTrackInfo_Value(tr, "B_HEIGHTLOCK"))
 					GetSetMediaTrackInfo(tr, "I_HEIGHTOVERRIDE", &iEachHeight);
@@ -267,7 +278,10 @@ void VertZoomRange(int iFirst, int iNum, bool* bZoomed, bool bMinimizeOthers, bo
 				{
 					const bool locked = GetMediaTrackInfo_Value(tr, "B_HEIGHTLOCK");
 					if (obeyHeightLock && locked)
+					{
 						trackHeight = static_cast<int>(GetMediaTrackInfo_Value(tr, "I_HEIGHTOVERRIDE"));
+						trackHeight += GetTrackSpacerSize(tr);
+					}
 					else
 						trackHeight = GetTrackHeightFromVZoomIndex(tr, iZoom);
 
@@ -679,6 +693,7 @@ MediaTrack* TrackAtPoint(HWND hTrackView, int iY, int* iOffset, int* iYMin, int*
 	{
 		MediaTrack* track = CSurf_TrackFromID(iTrack, false);
 		iTrackH = *(int*)GetSetMediaTrackInfo(track, "I_WNDH", NULL);
+		iTrackH += GetTrackSpacerSize(track);
 		if (iVPos + iTrackH > iY)
 			break;
 		if (iTrack == 0 && TcpVis(track) && iTrackH != 0)
@@ -860,10 +875,14 @@ static SWSProjConfig<int> g_zoomLevel;
 // Undo zoom prefs
 static bool g_bUndoSWSOnly = false;
 static bool g_bLastUndoProj = false;
+static bool g_bSaveZoomSlices = false;
 
 // Save the current zoom state, called from the slice
 void SaveZoomSlice(bool bSWS)
 {
+	if (!g_bSaveZoomSlices)
+		return;
+
 	// Do the initialization of g_zoomLevel, as project changes can result in new PtrLists
 	if (g_zoomStack.Get()->GetSize() == 0)
 		*g_zoomLevel.Get() = 0;
@@ -904,8 +923,19 @@ void SaveZoomSlice(bool bSWS)
 		g_zoomStack.Get()->Get(*g_zoomLevel.Get())->SavePos();
 }
 
+static bool CheckZoomSlicesEnabled()
+{
+	if (g_bSaveZoomSlices)
+		return true;
+
+	MessageBox(g_hwndParent, __LOCALIZE("This feature is currently disabled. Enable SWS undo/redo zoom actions (adds overhead) in Extensions > SWS/S&M > Zoom preferences or consider using the native REAPER actions \"restore next/previous zoom level\".","sws_DLG_151"), __LOCALIZE("SWS - Error","sws_mbox"), MB_OK);
+	return false;
+}
+
 void UndoZoom(COMMAND_T* = NULL)
 {
+	if (!CheckZoomSlicesEnabled())
+		return;
 	if (*g_zoomLevel.Get() + 1 < g_zoomStack.Get()->GetSize())
 	{
 		*g_zoomLevel.Get() += 1;
@@ -924,6 +954,8 @@ void UndoZoom(COMMAND_T* = NULL)
 
 void RedoZoom(COMMAND_T*)
 {
+	if (!CheckZoomSlicesEnabled())
+		return;
 	if (*g_zoomLevel.Get() > 0)
 	{
 		*g_zoomLevel.Get() -= 1;
@@ -1092,7 +1124,7 @@ LRESULT CALLBACK ZoomWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		else if (uMsg == WM_PAINT)
 		{
 			// If there's a paint request then let std wnd handle, then get the data
-			g_ReaperTrackWndProc(hwnd, uMsg, wParam, lParam);
+			CallWindowProc(g_ReaperTrackWndProc, hwnd, uMsg, wParam, lParam);
 			delete bmStd;
 			PAINTSTRUCT ps;
 			HDC dc = BeginPaint(hwnd, &ps);
@@ -1280,7 +1312,7 @@ LRESULT CALLBACK ZoomWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		}
 	}
 
-	return g_ReaperTrackWndProc(hwnd, uMsg, wParam, lParam);
+	return CallWindowProc(g_ReaperTrackWndProc, hwnd, uMsg, wParam, lParam);
 }
 
 enum { UPPER = 1, LOWER = 2 }; // Part of time display where drag started
@@ -1382,7 +1414,7 @@ LRESULT CALLBACK DragZoomWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 				break;
 		}
 	}
-	return g_ReaperRulerWndProc(hwnd, uMsg, wParam, lParam);
+	return CallWindowProc(g_ReaperRulerWndProc, hwnd, uMsg, wParam, lParam);
 }
 
 void EnableDragZoom(COMMAND_T* _ct)
@@ -1442,6 +1474,7 @@ static INT_PTR WINAPI ZoomPrefsProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPAR
 				CheckDlgButton(hwndDlg, IDC_DRAGUP_ZOOM, BST_CHECKED);
 			CheckDlgButton(hwndDlg, IDC_UNDOSWSONLY, g_bUndoSWSOnly);
 			CheckDlgButton(hwndDlg, IDC_LASTUNDOPROJ, g_bLastUndoProj);
+			CheckDlgButton(hwndDlg, IDC_ZOOM_UNDO, g_bSaveZoomSlices);
 			for (int i = 0; i < NUM_MODIFIERS; i++)
 				SendMessage(GetDlgItem(hwndDlg, IDC_MMMODIFIER), CB_ADDSTRING, 0, (LPARAM)g_modifiers[i].cDesc);
 			for (int i = 0; i < NUM_MODIFIERS; i++)
@@ -1492,6 +1525,7 @@ static INT_PTR WINAPI ZoomPrefsProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPAR
 					g_bDragUpUndo     = IsDlgButtonChecked(hwndDlg, IDC_DRAGUP_UNDO) == BST_CHECKED;
 					g_bUndoSWSOnly    = IsDlgButtonChecked(hwndDlg, IDC_UNDOSWSONLY) == BST_CHECKED;
 					g_bLastUndoProj   = IsDlgButtonChecked(hwndDlg, IDC_LASTUNDOPROJ) == BST_CHECKED;
+					g_bSaveZoomSlices = IsDlgButtonChecked(hwndDlg, IDC_ZOOM_UNDO) == BST_CHECKED;
 					g_iMidMouseModifier = g_modifiers[SendMessage(GetDlgItem(hwndDlg, IDC_MMMODIFIER), CB_GETCURSEL, 0, 0)].iModifier;
 					g_bSetCursor	  = IsDlgButtonChecked(hwndDlg, IDC_MOVECUR) == BST_CHECKED;
 					g_bSeekPlay       = IsDlgButtonChecked(hwndDlg, IDC_SEEKPLAY) == BST_CHECKED;
@@ -1695,6 +1729,7 @@ int ZoomInit(bool hookREAPERWndProcs)
 	g_bSeekPlay = !!(iPrefs & 8192);
 	g_bDragZoomUpper = !!(iPrefs & 16384);
 	g_bDragZoomLower = !!(iPrefs & 32768);
+	g_bSaveZoomSlices = !!(iPrefs & 65536);
 	char str[32];
 	GetPrivateProfileString(SWS_INI, DRAGZOOMSCALE_KEY, "0.1", str, 32, get_ini_file());
 	g_dDragZoomScale = atof(str);
@@ -1712,7 +1747,7 @@ void ZoomExit()
 		(g_bUnzoomMode ? 8 : 0) + (g_bUndoSWSOnly ? 16 : 0) + (g_bLastUndoProj ? 32 : 0) +
 		(g_bDragUpUndo ? 64 : 0) + (g_iMidMouseModifier << 8) + (g_bSetCursor ? 2048 : 0) +
 		(g_bSetTimesel ? 4096 : 0) + (g_bSeekPlay ? 8192 : 0) + (g_bDragZoomUpper ? 16384 : 0) +
-		(g_bDragZoomLower ? 32768 : 0));
+		(g_bDragZoomLower ? 32768 : 0) + (g_bSaveZoomSlices ? 65536 : 0));
 	WritePrivateProfileString(SWS_INI, ZOOMPREFS_KEY, str, get_ini_file());
 	sprintf(str, "%.2f", g_dDragZoomScale);
 	WritePrivateProfileString(SWS_INI, DRAGZOOMSCALE_KEY, str, get_ini_file());

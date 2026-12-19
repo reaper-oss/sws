@@ -140,6 +140,7 @@ public:
 	bool IsInLane ();
 	bool IsArmed ();
 	bool IsScaledToFader ();
+	int GetFaderMode();
 	int GetAIoptions();
 	int GetLaneHeight ();
 	int GetDefaultShape ();
@@ -189,6 +190,7 @@ private:
 		EnvProperties& operator=  (const EnvProperties& properties);
 		vector<WDL_FastString> automationItems;
 		//POOLEDENVINST id pos length offset rate timeBased baseline(.5=0) amplitude loop ? ?
+		// see https://forum.cockos.com/showpost.php?p=2198410
 		// For now we're just storing as strings in properties and not handling parsing of these
 		//struct AutomationItem
 		//{
@@ -281,6 +283,7 @@ bool ShowSendEnvelopes (vector<MediaTrack*>& tracks, BR_EnvType envelopeTypes);
 bool EnvVis (TrackEnvelope* envelope, bool* lane);
 int GetEnvId (TrackEnvelope* envelope, MediaTrack* parent = NULL);
 int GetEffectiveAutomationMode (MediaTrack* track); // takes global override into account
+int GetSendEnvEffectiveAutomationMode(MediaTrack *track, int sendId, const BR_EnvType type);
 int CountTrackEnvelopePanels (MediaTrack* track);
 BR_EnvShape GetDefaultPointShape ();
 BR_EnvType GetEnvType (TrackEnvelope* envelope, bool* isSend, bool* isHwSend); // note: relies on envelope names, localization could theoretically break it

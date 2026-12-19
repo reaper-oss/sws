@@ -28,8 +28,16 @@
 #include "stdafx.h"
 
 #ifdef _WIN32
-#include <ShellScalingApi.h> // GetDpiForMonitor
 #include "win32-import.h"
+
+// ShellScalingApi.h is unavailable on older SDKs
+typedef enum {
+  MDT_EFFECTIVE_DPI = 0,
+  MDT_ANGULAR_DPI = 1,
+  MDT_RAW_DPI = 2,
+  MDT_DEFAULT
+} MONITOR_DPI_TYPE;
+HRESULT WINAPI GetDpiForMonitor(HMONITOR, MONITOR_DPI_TYPE, UINT *, UINT *);
 #endif // _WIN32
 
 unsigned int hidpi::GetDpiForPoint(const POINT &point)
@@ -56,8 +64,14 @@ unsigned int hidpi::GetDpiForPoint(const POINT &point)
 
 unsigned int hidpi::GetDpiForWindow(HWND window)
 {
+#ifdef _WIN32
   // returns 0 if Per-Monitor v2 DPI awareness is disabled for the thread
   return WDL_WndSizer::calc_dpi(window);
+#elif defined(__APPLE__)
+  return 0;
+#else
+  return SWELL_GetScaling256();
+#endif
 }
 
 bool hidpi::IsDifferentDpi(const unsigned int a, const unsigned int b)

@@ -140,7 +140,13 @@ bool hookCommandProc2(KbdSectionInfo* sec, int cmdId, int val, int valhw, int re
 	// Ignore commands that don't have anything to do with us from this point forward
 	if (COMMAND_T* cmd = SWSGetCommandByID(cmdId))
 	{
-		if (cmd->uniqueSectionId==sec->uniqueID && cmd->cmdId==cmdId)
+		// Main section actions can be run from the alt sections transparently.
+		// Previously cycle actions could be added in the alt-recording section
+		// so checking the original secId is needed for backward compatibility.
+		int secId = sec->uniqueID;
+		if(secId == 100 || (secId >= 1 && secId <= 16)) // for REAPER 7.03+, alt-recording & alt-{1,16}
+			secId = 0;
+		if ((cmd->uniqueSectionId==secId || cmd->uniqueSectionId==sec->uniqueID) && cmd->cmdId==cmdId)
 		{
 			// job for hookCommandProc?
 			// note: we could perform cmd->doCommand() here, but we'd loose the "flag" param value
@@ -475,6 +481,11 @@ static void importExtensionAPI()
 
 	// import functions exposed by third-party extensions
 	osara_isShortcutHelpEnabled = (decltype(osara_isShortcutHelpEnabled))plugin_getapi("osara_isShortcutHelpEnabled");
+
+	ReaPack_GetOwner  = (decltype(ReaPack_GetOwner)) plugin_getapi("ReaPack_GetOwner");
+	ReaPack_FreeEntry = (decltype(ReaPack_FreeEntry))plugin_getapi("ReaPack_FreeEntry");
+
+	PackageInit();
 }
 
 // Fake control surface to get a low priority periodic time slice from Reaper
@@ -486,9 +497,9 @@ public:
 	const char *GetDescString() { return ""; }
 	const char *GetConfigString() { return ""; }
 
-	bool m_bChanged;
-	int m_iACIgnore, m_iExtColorEvents;
-	SWSTimeSlice() : m_bChanged(false), m_iACIgnore(0), m_iExtColorEvents(0) {}
+	bool m_bChanged, m_bAutoColorTrackAsync;
+	int m_iACIgnore;
+	SWSTimeSlice() : m_bChanged(false), m_bAutoColorTrackAsync(false), m_iACIgnore(0) {}
 
 	void Run() // BR: Removed some stuff from here and made it use plugin_register("timer"/"-timer") - it's the same thing as this but it enables us to remove unused stuff completely
 	{          // I guess we could do the rest too (and add user options to enable where needed)...
@@ -508,10 +519,11 @@ public:
 		// Preventing any possible edge cases where not all track data was set when
 		// the first CSURF_EXT_{SETFXCHANGE,SETINPUTMONITOR} notification is sent.
 		// Applying the AutoColor rules asynchronously on the next timer cycle (now).
-		if (m_iExtColorEvents > 1)
+		if (m_bAutoColorTrackAsync)
+		{
 			AutoColorTrack(false);
-
-		m_iExtColorEvents = 0;
+			m_bAutoColorTrackAsync = false;
+		}
 	}
 
 	void SetPlayState(bool play, bool pause, bool rec)
@@ -526,7 +538,7 @@ public:
 	void SetTrackListChange()
 	{
 		m_bChanged = true;
-		AutoColorTrack(false);
+		m_bAutoColorTrackAsync = true;
 		AutoColorMarkerRegion(false);
 		SNM_CSurfSetTrackListChange();
 		m_iACIgnore = GetNumTracks() + 1;
@@ -539,7 +551,7 @@ public:
 		ScheduleTracklistUpdate();
 		if (!m_iACIgnore)
 		{
-			AutoColorTrack(false);
+			m_bAutoColorTrackAsync = true;
 			SNM_CSurfSetTrackTitle();
 		}
 		else
@@ -576,8 +588,7 @@ public:
 			// All affected tracks appear to have been already updated when the first
 			// notification is sent. Run() will call AutoColorTrack again later just
 			// in case this isn't always true.
-			if (m_iExtColorEvents++ == 0)
-				AutoColorTrack(false);
+			m_bAutoColorTrackAsync = true;
 			break;
 		}
 
@@ -742,7 +753,6 @@ error:
 /* unused
 		IMPAPI(Audio_RegHardwareHook);
 */
-		IMPAPI(ColorToNative)
 		IMPAPI(CoolSB_GetScrollInfo);
 		IMPAPI(CoolSB_SetScrollInfo);
 		IMPAPI(CountActionShortcuts);
@@ -765,6 +775,7 @@ error:
 		IMPAPI(CreateTakeAudioAccessor);
 		IMPAPI(CreateTrackAudioAccessor);
 		IMPAPI(CreateTrackSend); // v5.15pre1+
+		IMPAP_OPT(CrossfadeEditor_OnCommand); // v7.40+
 		IMPAPI(CSurf_FlushUndo);
 		IMPAPI(CSurf_GoEnd);
 		IMPAPI(CSurf_OnMuteChange);
@@ -842,6 +853,7 @@ error:
 		IMPAPI(GetIconThemeStruct);
 		IMPAPI(GetInputChannelName);
 		IMPAPI(GetItemEditingTime2);
+		IMPAPI(GetItemFromPoint); // v5.975+
 		IMPAPI(GetLastColorThemeFile); // v5.02+
 		IMPAPI(GetLastMarkerAndCurRegion); // v4.60+
 		IMPAPI(GetLastTouchedFX);
@@ -925,19 +937,21 @@ error:
 		IMPAPI(GetTooltipWindow);
 		IMPAPI(GetTrack);
 		IMPAPI(GetTrackAutomationMode);
-		IMPAPI(GetTrackGUID);
 		IMPAPI(GetTrackEnvelope);
 		IMPAPI(GetTrackEnvelopeByName);
+		IMPAPI(GetTrackGUID);
 		IMPAPI(GetTrackInfo);
 		IMPAPI(GetTrackMediaItem);
 		IMPAPI(GetTrackMIDINoteNameEx);
 		IMPAPI(GetTrackNumMediaItems);
 		IMPAPI(GetTrackNumSends);
+		IMPAPI(GetTrackSendInfo_Value); // v5.15
 		IMPAPI(GetTrackStateChunk);
 		IMPAPI(GetTrackUIVolPan);
 		IMPAPI(GetUserInputs);
 		IMPAPI(get_config_var);
 		IMPAPI(get_ini_file);
+		IMPAPI(GoToRegion);
 		IMPAPI(GR_SelectColor);
 		IMPAPI(GSC_mainwnd);
 		IMPAPI(guidToString);
@@ -1112,6 +1126,7 @@ error:
 		IMPAPI(TakeFX_SetOpen);
 		IMPAPI(TakeFX_Show);
 		IMPAPI(TakeIsMIDI);
+		IMPAPI(ThemeLayout_GetLayout); // v5.974+
 		IMPAPI(time_precise);
 		IMPAPI(TimeMap_GetDividedBpmAtTime);
 		IMPAPI(TimeMap_GetTimeSigAtTime);
@@ -1126,6 +1141,8 @@ error:
 		IMPAPI(TimeMap2_timeToBeats);
 		IMPAPI(TimeMap2_timeToQN);
 		IMPAPI(TimeMap_curFrameRate);
+		IMPAPI(TrackFX_CopyToTrack); // v5.95+
+		IMPAPI(TrackFX_Delete);      // v5.95+
 		IMPAPI(TrackFX_FormatParamValue);
 		IMPAPI(TrackFX_GetByName);
 		IMPAPI(TrackFX_GetChainVisible);

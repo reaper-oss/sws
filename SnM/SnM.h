@@ -203,7 +203,7 @@ vezn/Q+t/AIQiCv/Q4iRxAAAAABJRU5ErkJggg==\n"
 
 extern int g_SNM_Beta, g_SNM_LearnPitchAndNormOSC, g_SNM_MediaFlags, g_SNM_ToolbarRefreshFreq;
 extern WDL_FastString g_SNM_IniFn, g_SNM_CyclIniFn, g_SNM_DiffToolFn;
-extern bool g_SNM_ToolbarRefresh;
+extern bool g_SNM_ToolbarRefresh, g_SNM_ExtSubmenu;
 
 
 class SNM_TrackInt {
@@ -232,6 +232,7 @@ typedef struct SECTION_INFO_T {
 	int unique_id;
 	const char* ca_cust_id;
 	const char* ca_ini_sec;
+	const char* fallback_name;
 } SECTION_INFO_T;
 
 
@@ -344,15 +345,16 @@ private:
 enum {
   SNM_SEC_IDX_MAIN=0,
   SNM_SEC_IDX_MAIN_ALT,
-  SNM_SEC_IDX_EPXLORER,
+  SNM_SEC_IDX_EXPLORER,
   SNM_SEC_IDX_ME,
   SNM_SEC_IDX_ME_EL,
   SNM_SEC_IDX_ME_INLINE,
+  SNM_SEC_IDX_CE,
   SNM_NUM_MANAGED_SECTIONS
 };
 
 // various properties indexed with the above enum: keep both in sync!
-SECTION_INFO_T *SNM_GetActionSectionInfo(int _idx);
+const SECTION_INFO_T *SNM_GetActionSectionInfo(int _idx);
 
 #define SNM_NUM_NATIVE_SECTIONS   SNM_NUM_MANAGED_SECTIONS
 #define SNM_MAX_CA_SECTIONS       SNM_NUM_NATIVE_SECTIONS

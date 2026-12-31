@@ -853,8 +853,15 @@ void ApplyColorRuleToTrack(FlatSet<SWS_RuleTrack> *activeRules, SWS_RuleItem* ru
 					else // Check for name match
 					{
 						char* cName = (char*)GetSetMediaTrackInfo(tr, "P_NAME", NULL);
-						if (cName && stristr(cName, rule->m_str_filter.Get()))
-							bMatch = true;
+						if (cName)
+						{
+							const char* filter = rule->m_str_filter.Get();
+							// A leading ^ anchors track-name filters to the start.
+							if (filter[0] == '^' && filter[1] != '\0')
+								bMatch = stristr(cName, filter + 1) == cName;
+							else
+								bMatch = stristr(cName, filter) != nullptr;
+						}
 					}
 				}
 				else if (strcmp(rule->m_str_filter.Get(), cFilterTypes[AC_MASTER]) == 0)
